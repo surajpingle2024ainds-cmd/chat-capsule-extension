@@ -21,12 +21,18 @@ document.getElementById("openViewer").addEventListener("click", () => {
   window.close();
 });
 
-// ---------- per-site disable toggle ----------
+// ---------- per-site enable/disable toggle ----------
+// Keep this in sync with DEFAULT_ALLOWED_HOSTS in content.js.
+const DEFAULT_ALLOWED_HOSTS = [
+  "chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com",
+  "perplexity.ai", "poe.com", "you.com", "copilot.microsoft.com",
+];
+
 async function getCurrentTabHostname() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.url) return null;
   try {
-    return new URL(tab.url).hostname;
+    return new URL(tab.url).hostname.replace(/^www\./, "");
   } catch {
     return null; // e.g. chrome:// or other non-standard URLs
   }
@@ -35,6 +41,7 @@ async function getCurrentTabHostname() {
 (async () => {
   const hostname = await getCurrentTabHostname();
   const toggle = document.getElementById("siteToggle");
+  const label = document.getElementById("siteToggleLabel");
   const hint = document.getElementById("siteToggleHint");
 
   if (!hostname) {
@@ -44,9 +51,17 @@ async function getCurrentTabHostname() {
     return;
   }
 
-  const key = "capsule_disabled_" + hostname;
+  const isDefaultAllowed = DEFAULT_ALLOWED_HOSTS.some((h) => hostname === h || hostname.endsWith("." + h));
+  const key = isDefaultAllowed ? "capsule_disabled_" + hostname : "capsule_enabled_" + hostname;
   const stored = await chrome.storage.local.get(key);
-  toggle.checked = !!stored[key];
+
+  if (isDefaultAllowed) {
+    label.textContent = "Disable on this site";
+    toggle.checked = !!stored[key]; // checked = disabled
+  } else {
+    label.textContent = "Enable on this site";
+    toggle.checked = !!stored[key]; // checked = enabled
+  }
 
   toggle.addEventListener("change", async () => {
     await chrome.storage.local.set({ [key]: toggle.checked });

@@ -64,6 +64,18 @@
     'main [class*="message"]',
   ];
 
+  // Maps a detected code-block language hint to a real file extension, so
+  // captured snippets can be saved/downloaded as an actual .py/.js/etc.
+  // file instead of a generic untyped blob of text.
+  const LANG_EXT = {
+    python: "py", py: "py", javascript: "js", js: "js", typescript: "ts", ts: "ts",
+    jsx: "jsx", tsx: "tsx", json: "json", html: "html", css: "css", java: "java",
+    c: "c", cpp: "cpp", "c++": "cpp", csharp: "cs", "c#": "cs", go: "go", golang: "go",
+    rust: "rs", ruby: "rb", php: "php", sql: "sql", bash: "sh", sh: "sh", shell: "sh",
+    yaml: "yml", yml: "yml", markdown: "md", md: "md", xml: "xml", swift: "swift",
+    kotlin: "kt", r: "r", text: "txt",
+  };
+
   const FILE_SELECTORS = [
     "pre code",
     "a[download]",
@@ -204,7 +216,52 @@
     return "unknown";
   }
 
+  // Site-specific extractors get first crack at detection, since they know
+  // a real site's actual markup instead of guessing from generic patterns.
+  // I'm only including one I'm actually confident is stable right now
+  // (ChatGPT's data-message-author-role attribute has been consistent for
+  // a long time). Claude/Gemini/Perplexity etc. change DOM structure often
+  // enough that guessing selectors here would risk silently mis-capturing
+  // content with false confidence -- better to fall back to the generic
+  // detector for those than to hardcode a guess. If you want a site added,
+  // open devtools on it, find a stable per-message attribute/class, and
+  // add an entry here the same shape as the ChatGPT one below.
+  const SITE_EXTRACTORS = {
+    "chatgpt.com": {
+      turnSelector: "[data-message-author-role]",
+      roleFromNode: (n) => {
+        const r = n.getAttribute("data-message-author-role");
+        return r === "user" || r === "assistant" ? r : "unknown";
+      },
+    },
+    "chat.openai.com": {
+      turnSelector: "[data-message-author-role]",
+      roleFromNode: (n) => {
+        const r = n.getAttribute("data-message-author-role");
+        return r === "user" || r === "assistant" ? r : "unknown";
+      },
+    },
+  };
+
+  function trySiteExtractor() {
+    const host = location.hostname.replace(/^www\./, "");
+    const cfg = SITE_EXTRACTORS[host];
+    if (!cfg) return null;
+    const nodes = Array.from(document.querySelectorAll(cfg.turnSelector)).filter(
+      (n) => n.closest("." + ROOT_CLASS) === null && n.innerText && n.innerText.trim().length > 0
+    );
+    if (nodes.length < 2) return null; // not confident enough, let the generic detector try instead
+    return nodes
+      .map((n, i) => {
+        const text = extractFormattedText(n);
+        return { node: n, type: "message", role: cfg.roleFromNode(n), text, fingerprint: hashText(text.slice(0, 500) + i) };
+      })
+      .filter((t) => t.text && !isCapsuleNoise(t.text));
+  }
+
   function detectTurns() {
+    const siteResult = trySiteExtractor();
+    if (siteResult && siteResult.length >= 2) return siteResult;
     for (const sel of TURN_SELECTORS) {
       const nodes = Array.from(document.querySelectorAll(sel)).filter(
         (n) => n.closest("." + ROOT_CLASS) === null && n.innerText && n.innerText.trim().length > 0
@@ -222,6 +279,21 @@
   }
 
   const MAX_EMBED_BYTES = 3 * 1024 * 1024; // 3MB cap per image, keeps capsules a reasonable size
+
+  const MIME_EXT = {
+    "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp",
+    "image/gif": "gif", "image/svg+xml": "svg", "image/bmp": "bmp",
+  };
+
+  // The filename guessed from a URL/alt-text before fetching often lacks a
+  // real extension (or has the wrong one, e.g. a CDN URL with no suffix).
+  // Once we actually have the bytes, fix the filename to match reality.
+  function ensureImageExtension(filename, mimeType) {
+    const ext = MIME_EXT[mimeType];
+    if (!ext) return filename;
+    if (new RegExp("\\." + ext + "$", "i").test(filename)) return filename;
+    return filename.replace(/\.[a-z0-9]+$/i, "") + "." + ext;
+  }
 
   function blobToDataURL(blob) {
     return new Promise((resolve, reject) => {
@@ -266,7 +338,7 @@
     const seen = new Set();
     const out = [];
     for (const { node: n } of finalCandidates) {
-      let label, content, kind;
+      let label, content, kind, filename;
       if (n.tagName === "IMG") {
         const w = n.naturalWidth || n.width || 0;
         const h = n.naturalHeight || n.height || 0;
@@ -275,16 +347,23 @@
         kind = "image";
         label = n.alt || n.src.split("/").pop() || "image";
         content = n.src;
+        filename = label;
       } else if (n.tagName === "A") {
         kind = "link";
         label = n.textContent.trim().slice(0, 80) || n.href;
         content = n.href;
+        // A real `download` attribute usually carries the intended filename
+        // directly -- prefer that over guessing from the URL path.
+        filename = n.getAttribute("download") || (n.href.split("/").pop() || "link").split("?")[0];
       } else if (n.matches("pre code, code")) {
         kind = "code";
         const text = (n.innerText || n.textContent || "").trim();
         if (text.length < 20) continue; // skip tiny inline code
-        label = (n.className.match(/language-(\w+)/) || [, "text"])[1] + " snippet";
+        const lang = (n.className.match(/language-(\S+)/) || [, "text"])[1].toLowerCase();
+        const ext = LANG_EXT[lang] || "txt";
+        label = lang + " snippet";
         content = text;
+        filename = "snippet-" + (out.length + 1) + "." + ext;
       } else {
         // artifact/attachment card or generic block: use clean visible text,
         // never raw HTML (avoids scooping up icon/button markup)
@@ -294,12 +373,13 @@
         if (isCapsuleNoise(text)) continue;
         label = text.slice(0, 80);
         content = text;
+        filename = label.replace(/[^\w.-]+/g, "_").slice(0, 60) + ".txt";
       }
       const fp = hashText(kind + ":" + content.slice(0, 500));
       if (seen.has(fp)) continue;
       seen.add(fp);
 
-      const item = { node: n, type: "file", kind, label, content, fingerprint: fp };
+      const item = { node: n, type: "file", kind, label, filename, content, fingerprint: fp };
 
       if (embed && kind === "image") {
         try {
@@ -336,23 +416,29 @@
     localStorage.setItem(HOST_KEY, JSON.stringify(Array.from(fingerprints)));
   }
 
-  // ---------- per-site opt-out ----------
-  // Popup writes `capsule_disabled_<hostname>: true` when the user disables
-  // the extension for the current site. We check it once at injection time
-  // (before building any UI) so the floating button never appears there.
-  // Toggling from the popup takes effect after the next page load, which
-  // keeps this check simple and synchronous-feeling instead of having to
-  // tear down/rebuild a live UI mid-session.
-  const DISABLED_KEY = "capsule_disabled_" + location.hostname;
+  // ---------- per-site enablement: allowlist by default, opt-in elsewhere ----------
+  // Known chat sites are enabled out of the box. Anywhere else, the
+  // extension stays completely inert (no UI, no DOM scanning) unless the
+  // user explicitly turns it on for that site from the popup. This keeps
+  // the floating button off your banking/webmail/random-blog tabs by
+  // default, while still letting it work anywhere you actually want it.
+  const DEFAULT_ALLOWED_HOSTS = [
+    "chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com",
+    "perplexity.ai", "poe.com", "you.com", "copilot.microsoft.com",
+  ];
+  const host = location.hostname.replace(/^www\./, "");
+  const isDefaultAllowed = DEFAULT_ALLOWED_HOSTS.some((h) => host === h || host.endsWith("." + h));
+  // Opt-out key for default-allowed sites; opt-in key for everywhere else.
+  const SETTING_KEY = isDefaultAllowed ? "capsule_disabled_" + host : "capsule_enabled_" + host;
 
-  chrome.storage.local.get(DISABLED_KEY, (res) => {
+  chrome.storage.local.get(SETTING_KEY, (res) => {
     if (chrome.runtime.lastError) {
       console.error("Chat Capsule: couldn't read site setting:", chrome.runtime.lastError.message);
       initUI();
       return;
     }
-    if (res[DISABLED_KEY]) return; // disabled on this site -- inject nothing
-    initUI();
+    const shouldRun = isDefaultAllowed ? !res[SETTING_KEY] : !!res[SETTING_KEY];
+    if (shouldRun) initUI();
   });
 
   function initUI() {
@@ -387,33 +473,134 @@
 
     const tabs = el("div", "capsule-ext-tabbar");
     const buildTabBtn = el("button", "capsule-ext-tab active", "Build");
+    const shelfTabBtn = el("button", "capsule-ext-tab", "My Capsules");
     const importTabBtn = el("button", "capsule-ext-tab", "Import");
     tabs.appendChild(buildTabBtn);
+    tabs.appendChild(shelfTabBtn);
     tabs.appendChild(importTabBtn);
     panel.appendChild(tabs);
 
     const buildView = renderBuildView();
+    const shelfView = renderShelfView();
     const importView = renderImportView();
+    shelfView.style.display = "none";
     importView.style.display = "none";
     panel.appendChild(buildView);
+    panel.appendChild(shelfView);
     panel.appendChild(importView);
 
-    buildTabBtn.onclick = () => {
-      buildTabBtn.classList.add("active");
-      importTabBtn.classList.remove("active");
-      buildView.style.display = "";
-      importView.style.display = "none";
-    };
-    importTabBtn.onclick = () => {
-      importTabBtn.classList.add("active");
-      buildTabBtn.classList.remove("active");
-      importView.style.display = "";
-      buildView.style.display = "none";
-    };
+    function activateTab(which) {
+      buildTabBtn.classList.toggle("active", which === "build");
+      shelfTabBtn.classList.toggle("active", which === "shelf");
+      importTabBtn.classList.toggle("active", which === "import");
+      buildView.style.display = which === "build" ? "" : "none";
+      shelfView.style.display = which === "shelf" ? "" : "none";
+      importView.style.display = which === "import" ? "" : "none";
+      if (which === "shelf") refreshShelfView();
+    }
+    buildTabBtn.onclick = () => activateTab("build");
+    shelfTabBtn.onclick = () => activateTab("shelf");
+    importTabBtn.onclick = () => activateTab("import");
   }
 
   let detected = { turns: [], files: [] };
   const checkedFingerprints = new Set();
+
+  // ---------- persistent cart + shelf ----------
+  // The cart lets you keep adding items from several different chats/tabs
+  // before deciding "okay, that's the capsule" -- it's shared across every
+  // tab via chrome.storage.local, so items added on a ChatGPT tab and a
+  // Claude tab can end up in the same saved capsule.
+  // The shelf holds finished, named capsules. They persist until you either
+  // delete them or drag one into a chat box and release it there.
+  const CART_KEY = "capsule_cart";
+  const SHELF_KEY = "capsule_shelf";
+
+  async function getCart() {
+    const res = await chrome.storage.local.get(CART_KEY);
+    return res[CART_KEY] || [];
+  }
+  async function setCart(items) {
+    await chrome.storage.local.set({ [CART_KEY]: items });
+  }
+  async function addSelectionToCart(items) {
+    const cart = await getCart();
+    const stamped = items.map((it) => ({
+      type: it.type,
+      role: it.role,
+      kind: it.kind,
+      label: it.label,
+      filename: it.filename,
+      text: it.text,
+      content: it.content,
+      isNew: !!it.isNew,
+      dataUrl: it.dataUrl,
+      embedded: it.embedded,
+      embedError: it.embedError,
+      sourceUrl: location.href,
+      sourceTitle: document.title,
+      addedAt: new Date().toISOString(),
+    }));
+    const merged = [...cart, ...stamped];
+    await setCart(merged);
+    return merged.length;
+  }
+  async function getShelf() {
+    const res = await chrome.storage.local.get(SHELF_KEY);
+    return res[SHELF_KEY] || {};
+  }
+  async function setShelf(shelf) {
+    await chrome.storage.local.set({ [SHELF_KEY]: shelf });
+  }
+  function newCapsuleId() {
+    return crypto.randomUUID ? crypto.randomUUID() : "cap-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+  }
+  async function saveCartAsCapsule(name) {
+    const cart = await getCart();
+    if (!cart.length) throw new Error("Cart is empty -- add some items first.");
+    const shelf = await getShelf();
+    const id = newCapsuleId();
+    shelf[id] = {
+      id,
+      name: (name || "").trim() || "Capsule " + new Date().toLocaleString(),
+      createdAt: new Date().toISOString(),
+      locked: false,
+      items: cart,
+    };
+    await setShelf(shelf);
+    await setCart([]);
+    return id;
+  }
+  async function renameCapsuleInShelf(id, name) {
+    const shelf = await getShelf();
+    if (shelf[id] && name.trim()) {
+      shelf[id].name = name.trim();
+      await setShelf(shelf);
+    }
+  }
+  async function setCapsuleLocked(id, locked) {
+    const shelf = await getShelf();
+    if (shelf[id]) {
+      shelf[id].locked = locked;
+      await setShelf(shelf);
+    }
+  }
+  async function deleteCapsuleFromShelf(id) {
+    const shelf = await getShelf();
+    delete shelf[id];
+    await setShelf(shelf);
+  }
+  // Flattens a saved capsule into plain readable text -- this (not the
+  // compressed CAPSULE1 string) is what gets dropped into a chat box, since
+  // an LLM's input field needs to read the conversation, not a blob.
+  function flattenCapsuleText(entry) {
+    return entry.items
+      .map((it) => {
+        const head = it.type === "message" ? "[" + (it.role || "note") + "]" : "[" + (it.filename || it.label || it.kind || "item") + "]";
+        return head + "\n" + (it.text || it.content || "");
+      })
+      .join("\n\n---\n\n");
+  }
 
   function renderBuildView() {
     const wrap = el("div", "capsule-ext-view");
@@ -486,6 +673,7 @@
     footer.appendChild(selInfo);
 
     const buildBtn = el("button", "capsule-ext-btn primary", "Build capsule");
+    buildBtn.title = "Copy/download this selection right now as a one-off capsule.";
     buildBtn.onclick = buildCapsule;
     footer.appendChild(buildBtn);
     wrap.appendChild(footer);
@@ -494,8 +682,187 @@
     status.id = "capsule-ext-status";
     wrap.appendChild(status);
 
+    // ---- cart row: build up a capsule across multiple chats/tabs ----
+    const cartRow = el("div", "capsule-ext-row");
+    const cartCount = el("span", "capsule-ext-hint", "");
+    cartCount.id = "capsule-ext-cartcount";
+    const addToCartBtn = el("button", "capsule-ext-btn subtle", "Add selection to cart");
+    addToCartBtn.title = "Keep this selection aside and add more from other chats/tabs before saving a named capsule.";
+    addToCartBtn.onclick = async () => {
+      const allItems = [...detected.turns, ...detected.files, ...manualItems];
+      const selected = allItems.filter((it) => checkedFingerprints.has(it.fingerprint || it.text));
+      if (!selected.length) {
+        status.textContent = "Select at least one item first.";
+        return;
+      }
+      const imageItems = selected.filter((it) => it.kind === "image");
+      if (imageItems.length) await Promise.all(imageItems.map(embedImageIfNeeded));
+      const total = await addSelectionToCart(selected);
+      status.textContent = "\u2713 Added " + selected.length + " item(s) to cart.";
+      await refreshCartCount();
+    };
+    const saveCartBtn = el("button", "capsule-ext-btn primary", "Save cart as capsule\u2026");
+    saveCartBtn.onclick = async () => {
+      const cart = await getCart();
+      if (!cart.length) {
+        status.textContent = "Cart is empty -- add some items first.";
+        return;
+      }
+      const name = prompt("Name this capsule:", "Capsule " + new Date().toLocaleDateString());
+      if (name === null) return; // user cancelled
+      try {
+        await saveCartAsCapsule(name);
+        status.textContent = "\u2713 Saved to My Capsules.";
+        await refreshCartCount();
+      } catch (err) {
+        status.textContent = "Couldn't save: " + err.message;
+      }
+    };
+    cartRow.appendChild(addToCartBtn);
+    cartRow.appendChild(saveCartBtn);
+    cartRow.appendChild(cartCount);
+    wrap.appendChild(cartRow);
+
+    async function refreshCartCount() {
+      const cart = await getCart();
+      const el2 = wrap.querySelector("#capsule-ext-cartcount");
+      if (el2) el2.textContent = cart.length ? cart.length + " item(s) in cart" : "Cart is empty";
+    }
+    refreshCartCount();
+
     renderLists();
     return wrap;
+  }
+
+  let refreshShelfView = () => {};
+
+  function renderShelfView() {
+    const wrap = el("div", "capsule-ext-view");
+    wrap.appendChild(
+      el(
+        "div",
+        "capsule-ext-hint",
+        "Saved capsules live here until you delete them or drag one into a chat box to release it. They're shared across every tab in this browser."
+      )
+    );
+    const list = el("div", "capsule-ext-list");
+    list.id = "capsule-ext-shelf-list";
+    wrap.appendChild(list);
+    const status = el("div", "capsule-ext-status");
+    status.id = "capsule-ext-shelf-status";
+    wrap.appendChild(status);
+
+    async function render() {
+      const shelf = await getShelf();
+      const entries = Object.values(shelf).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+      list.innerHTML = "";
+      if (!entries.length) {
+        list.appendChild(el("div", "capsule-ext-empty", "No saved capsules yet. Build one and use \u201cSave cart as capsule\u2026\u201d."));
+        return;
+      }
+      entries.forEach((entry) => list.appendChild(shelfChip(entry)));
+    }
+    refreshShelfView = render;
+
+    function shelfChip(entry) {
+      const row = el("div", "capsule-ext-pill");
+      row.style.setProperty("--pill-color", entry.locked ? "#fbbf24" : "#8b5cf6");
+      row.draggable = true;
+      row.title = "Drag this onto a chat box to insert it there.";
+
+      row.ondragstart = (e) => {
+        e.dataTransfer.setData("text/plain", flattenCapsuleText(entry));
+        e.dataTransfer.effectAllowed = "copy";
+      };
+      row.ondragend = async (e) => {
+        if (e.dataTransfer.dropEffect === "none") return; // drag was cancelled, nothing dropped
+        if (entry.locked) {
+          status.textContent = '"' + entry.name + '" is locked, so it was inserted but kept in your shelf.';
+          return;
+        }
+        await deleteCapsuleFromShelf(entry.id);
+        status.textContent = '"' + entry.name + '" was inserted and removed from your shelf.';
+        render();
+      };
+
+      const cap = el("span", "capsule-ext-pill-cap");
+      cap.innerHTML = entry.locked
+        ? '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M10 2a4 4 0 0 0-4 4v2H5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1h-1V6a4 4 0 0 0-4-4zm-2 6V6a2 2 0 1 1 4 0v2H8z"/></svg>'
+        : '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M4 3h8a1 1 0 0 1 1 1v13l-5-3-5 3V4a1 1 0 0 1 1-1z"/></svg>';
+      row.appendChild(cap);
+
+      const body = el("div", "capsule-ext-pill-body");
+      const titleRow = el("div", "capsule-ext-pill-title");
+      const nameSpan = textEl("span", null, entry.name);
+      titleRow.appendChild(nameSpan);
+      body.appendChild(titleRow);
+      body.appendChild(el("div", "capsule-ext-pill-preview", entry.items.length + " item(s) \u00b7 " + new Date(entry.createdAt).toLocaleString()));
+
+      const actions = el("div", "capsule-ext-row");
+      const renameBtn = el("button", "capsule-ext-btn subtle", "Rename");
+      renameBtn.onclick = async (e) => {
+        e.stopPropagation();
+        const name = prompt("Rename capsule:", entry.name);
+        if (name === null) return;
+        await renameCapsuleInShelf(entry.id, name);
+        render();
+      };
+      const lockBtn = el("button", "capsule-ext-btn subtle", entry.locked ? "Unlock" : "Lock");
+      lockBtn.onclick = async (e) => {
+        e.stopPropagation();
+        const msg = entry.locked
+          ? 'Unlock "' + entry.name + '"? Once unlocked it can be deleted, and will be removed automatically the next time you drag it into a chat box.'
+          : 'Lock "' + entry.name + '"? Locked capsules can\u2019t be deleted, and stay in your shelf even after you drag them into a chat box.';
+        if (!confirm(msg)) return;
+        await setCapsuleLocked(entry.id, !entry.locked);
+        render();
+      };
+      const exportBtn = el("button", "capsule-ext-btn subtle", "Export");
+      exportBtn.title = "Get a portable CAPSULE1 string/file for use on a different browser or device.";
+      exportBtn.onclick = async (e) => {
+        e.stopPropagation();
+        await exportShelfCapsule(entry, status);
+      };
+      const deleteBtn = el("button", "capsule-ext-btn subtle", "Delete");
+      deleteBtn.disabled = entry.locked;
+      deleteBtn.title = entry.locked ? "Unlock first to delete." : "";
+      deleteBtn.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm('Delete "' + entry.name + '"? This can\'t be undone.')) return;
+        await deleteCapsuleFromShelf(entry.id);
+        render();
+      };
+      actions.appendChild(renameBtn);
+      actions.appendChild(lockBtn);
+      actions.appendChild(exportBtn);
+      actions.appendChild(deleteBtn);
+      body.appendChild(actions);
+
+      row.appendChild(body);
+      return row;
+    }
+
+    render();
+    return wrap;
+  }
+
+  async function exportShelfCapsule(entry, status) {
+    status.textContent = "Exporting\u2026";
+    const capsule = {
+      version: 1,
+      createdAt: entry.createdAt,
+      source: location.href,
+      title: entry.name,
+      items: entry.items,
+    };
+    try {
+      const json = JSON.stringify(capsule);
+      const b64 = await gzipCompressToBase64(json);
+      await navigator.clipboard.writeText("CAPSULE1:" + b64);
+      status.textContent = "\u2713 Copied a portable capsule string for \"" + entry.name + "\" -- paste it into another browser/device's Import tab.";
+    } catch (err) {
+      status.textContent = "Export failed: " + err.message;
+    }
   }
 
   function renderLists() {
@@ -657,6 +1024,7 @@
       if (blob.size > MAX_EMBED_BYTES) throw new Error("image too large to embed");
       item.dataUrl = await blobToDataURL(blob);
       item.embedded = true;
+      item.filename = ensureImageExtension(item.filename || item.label || "image", blob.type);
     } catch (e) {
       item.embedded = false;
       item.embedError = String((e && e.message) || e);
@@ -692,6 +1060,7 @@
         role: it.role,
         kind: it.kind,
         label: it.label,
+        filename: it.filename,
         text: it.text,
         content: it.content,
         isNew: !!it.isNew,
@@ -827,6 +1196,12 @@
   }
 
   launcher.onclick = () => togglePanel();
+
+  // If a capsule is renamed/locked/deleted/released from another tab, keep
+  // this tab's "My Capsules" list in sync rather than showing stale chips.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[SHELF_KEY]) refreshShelfView();
+  });
 
   // respond to popup asking to toggle
   chrome.runtime.onMessage.addListener((msg) => {

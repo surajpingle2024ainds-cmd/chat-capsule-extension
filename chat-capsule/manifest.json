@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Capture selected chat messages and files from a session into a portable capsule you can copy, save, and reopen anywhere.",
   "minimum_chrome_version": "111",
-  "permissions": ["storage", "scripting", "activeTab"],
+  "permissions": ["storage", "scripting", "activeTab", "unlimitedStorage"],
   "background": {
     "service_worker": "background.js"
   },
