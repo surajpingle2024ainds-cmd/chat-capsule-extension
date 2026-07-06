@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <span class="dot">●</span>
+      <span>Chat Capsule</span>
+    </div>
+    <p class="hint">Capture selected chat messages and files into a portable capsule.</p>
+    <button id="openPanel" class="btn primary">Open capsule panel</button>
+    <button id="openViewer" class="btn">Open viewer / import</button>
+    <p class="hint small">The panel appears on the current page as a floating ● button. Use it to scan, pick, and build your capsule, then copy or download it.</p>
+    <label class="toggle-row">
+      <input type="checkbox" id="siteToggle" />
+      <span id="siteToggleLabel">Disable on this site</span>
+    </label>
+    <p class="hint small" id="siteToggleHint">Takes effect after you reload the page.</p>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

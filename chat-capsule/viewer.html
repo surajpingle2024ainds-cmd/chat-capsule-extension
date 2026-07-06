@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Chat Capsule Viewer</title>
+  <!-- No external font loading here: this page ships as a genuinely
+       local/offline extension page, so fonts fall back to the system
+       stack defined in viewer.css instead of fetching from Google Fonts. -->
+  <link rel="stylesheet" href="viewer.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand"><span class="brand-cap" aria-hidden="true"></span>Chat Capsule</div>
+    <div id="meta" class="meta"></div>
+  </div>
+
+  <div id="importZone" class="import-zone">
+    <div class="import-jar" aria-hidden="true">
+      <svg viewBox="0 0 160 200" class="jar-svg">
+        <defs>
+          <linearGradient id="jarGlassGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#3a2a5c" stop-opacity="0.55"/>
+            <stop offset="100%" stop-color="#201735" stop-opacity="0.75"/>
+          </linearGradient>
+        </defs>
+        <rect x="20" y="30" width="120" height="150" rx="28" fill="url(#jarGlassGrad)" stroke="#4a3a70" stroke-width="2"/>
+        <rect x="34" y="14" width="92" height="28" rx="10" fill="#4a3a70"/>
+        <ellipse cx="55" cy="60" rx="9" ry="15" fill="#8b5cf6" opacity="0.9" class="pill-float pill-float-1"/>
+        <ellipse cx="95" cy="90" rx="9" ry="15" fill="#2dd4bf" opacity="0.9" class="pill-float pill-float-2"/>
+        <ellipse cx="60" cy="125" rx="9" ry="15" fill="#fbbf24" opacity="0.9" class="pill-float pill-float-3"/>
+        <ellipse cx="100" cy="150" rx="9" ry="15" fill="#fb7185" opacity="0.85" class="pill-float pill-float-1"/>
+      </svg>
+    </div>
+    <h2>Open a capsule</h2>
+    <p>Paste a capsule string copied from a page, or choose a downloaded capsule file.</p>
+    <textarea id="pasteBox" placeholder="CAPSULE1:..."></textarea>
+    <div class="row">
+      <button id="pasteBtn" class="btn">Paste from clipboard</button>
+      <input id="fileInput" type="file" accept=".json,application/json" />
+      <button id="loadBtn" class="btn primary">Load capsule</button>
+    </div>
+    <div id="importStatus" class="status"></div>
+  </div>
+
+  <div id="contentZone" class="content-zone" style="display:none">
+    <div id="hero" class="capsule-hero"></div>
+
+    <div class="toolbar">
+      <button id="selectAll" class="btn subtle">Select all</button>
+      <button id="selectNone" class="btn subtle">Select none</button>
+      <span id="selCount" class="selcount"></span>
+      <div class="spacer"></div>
+      <input id="searchBox" class="search-box" type="search" placeholder="Search items…" />
+      <button id="mergeToggle" class="btn subtle">Merge another capsule</button>
+      <button id="copySelected" class="btn">Copy selected as text</button>
+      <button id="downloadSelected" class="btn primary">Download selected</button>
+    </div>
+
+    <div id="mergeZone" class="merge-zone" style="display:none">
+      <p>Paste another capsule string, or choose a capsule file, to merge its items into this one.</p>
+      <textarea id="mergePasteBox" placeholder="CAPSULE1:..."></textarea>
+      <div class="row">
+        <button id="mergePasteBtn" class="btn">Paste from clipboard</button>
+        <input id="mergeFileInput" type="file" accept=".json,application/json" />
+        <button id="mergeLoadBtn" class="btn primary">Merge in</button>
+      </div>
+      <div id="mergeStatus" class="status"></div>
+    </div>
+
+    <div id="items" class="items"></div>
+  </div>
+
+  <script src="viewer.js"></script>
+</body>
+</html>

@@ -1,0 +1,339 @@
+/* ===== Chat Capsule in-page panel — capsule/pill theme =====
+   Kept to a safe system-font stack (no external @import) since this
+   stylesheet is injected into arbitrary host pages and inherits their
+   CSP, which can silently block remote font loading. The viewer page
+   (its own extension origin) carries the full custom-font treatment. */
+
+:root {
+  --cx-bg: #150f24;
+  --cx-surface: #1c1430;
+  --cx-surface-2: #221936;
+  --cx-border: #3a2f57;
+  --cx-ink: #f4f0ff;
+  --cx-muted: #a89bc9;
+  --cx-violet: #8b5cf6;
+  --cx-mint: #2dd4bf;
+  --cx-font: ui-rounded, "SF Pro Rounded", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+}
+
+.capsule-ext-launcher {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 2147483000;
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  border: none;
+  background: var(--cx-surface);
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.capsule-ext-launcher:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 10px 26px rgba(139, 92, 246, 0.4);
+}
+.capsule-ext-launcher-pill {
+  display: block;
+  width: 16px;
+  height: 30px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--cx-violet) 0 50%, var(--cx-mint) 50% 100%);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.5), inset 0 1px 2px rgba(255, 255, 255, 0.45);
+}
+
+.capsule-ext-panel {
+  position: fixed;
+  bottom: 86px;
+  right: 20px;
+  z-index: 2147483000;
+  width: 380px;
+  max-height: 70vh;
+  background: var(--cx-bg);
+  color: var(--cx-ink);
+  border-radius: 20px;
+  border: 1px solid var(--cx-border);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.45);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.capsule-ext-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--cx-surface);
+  border-bottom: 1px solid var(--cx-border);
+}
+.capsule-ext-title {
+  font-family: var(--cx-font);
+  font-weight: 700;
+  font-size: 14.5px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.capsule-ext-title-pill {
+  display: inline-block;
+  width: 10px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--cx-violet) 0 50%, var(--cx-mint) 50% 100%);
+  box-shadow: 0 0 6px rgba(139, 92, 246, 0.5);
+}
+.capsule-ext-icon-btn {
+  background: none;
+  border: none;
+  color: var(--cx-muted);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.capsule-ext-tabbar {
+  display: flex;
+  border-bottom: 1px solid var(--cx-border);
+}
+.capsule-ext-tab {
+  flex: 1;
+  padding: 9px;
+  background: none;
+  border: none;
+  color: var(--cx-muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.capsule-ext-tab.active {
+  color: var(--cx-ink);
+  border-bottom: 2px solid var(--cx-violet);
+}
+
+.capsule-ext-view {
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.capsule-ext-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capsule-ext-btn {
+  background: var(--cx-surface-2);
+  color: var(--cx-ink);
+  border: 1px solid var(--cx-border);
+  border-radius: 999px;
+  padding: 7px 13px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+.capsule-ext-btn:hover {
+  transform: translateY(-1px);
+}
+.capsule-ext-btn.primary {
+  background: linear-gradient(135deg, var(--cx-violet), #7c3aed);
+  border-color: transparent;
+  box-shadow: 0 3px 12px rgba(139, 92, 246, 0.4);
+}
+.capsule-ext-btn.primary:hover {
+  box-shadow: 0 5px 16px rgba(139, 92, 246, 0.55);
+}
+.capsule-ext-btn.subtle {
+  background: transparent;
+}
+.capsule-ext-btn.active {
+  background: var(--cx-mint);
+  color: #0a1f1c;
+  border-color: transparent;
+}
+
+.capsule-ext-lists {
+  max-height: 320px;
+  overflow-y: auto;
+  border-top: 1px solid var(--cx-border);
+  border-bottom: 1px solid var(--cx-border);
+  padding: 8px 0;
+}
+
+.capsule-ext-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 2px;
+  font-weight: 600;
+  color: var(--cx-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.capsule-ext-link {
+  background: none;
+  border: none;
+  color: var(--cx-violet);
+  cursor: pointer;
+  font-size: 11px;
+  margin-left: 6px;
+}
+
+.capsule-ext-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+/* ---------- pill-shaped item cards ---------- */
+.capsule-ext-pill {
+  --pill-color: #a89bc9;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--cx-surface);
+  border: 1px solid var(--cx-border);
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+.capsule-ext-pill:hover {
+  border-color: var(--pill-color);
+}
+.capsule-ext-pill-check {
+  margin-top: 3px;
+  accent-color: var(--pill-color);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.capsule-ext-pill-cap {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, var(--pill-color), color-mix(in srgb, var(--pill-color) 55%, #0000));
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.35);
+  color: #150f24;
+}
+.capsule-ext-pill-cap svg {
+  width: 13px;
+  height: 13px;
+}
+.capsule-ext-pill-body {
+  min-width: 0;
+  flex: 1;
+}
+.capsule-ext-pill-title {
+  font-weight: 600;
+  color: #ddd;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-transform: capitalize;
+}
+.capsule-ext-pill-badge {
+  font-size: 9px;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fbbf24;
+  color: #2a1d00;
+  font-weight: 700;
+}
+.capsule-ext-pill-preview {
+  color: var(--cx-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.capsule-ext-empty {
+  color: var(--cx-muted);
+  text-align: center;
+  padding: 20px 0;
+  font-size: 12px;
+}
+
+.capsule-ext-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.capsule-ext-selcount {
+  color: var(--cx-muted);
+  font-size: 11px;
+}
+
+.capsule-ext-status {
+  font-size: 11px;
+  color: var(--cx-violet);
+  min-height: 14px;
+}
+
+.capsule-ext-hint {
+  color: var(--cx-muted);
+  font-size: 11px;
+}
+
+.capsule-ext-textarea {
+  width: 100%;
+  min-height: 90px;
+  background: #120c22;
+  color: var(--cx-ink);
+  border: 1px solid var(--cx-border);
+  border-radius: 10px;
+  padding: 8px;
+  font-size: 11px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.capsule-ext-search {
+  width: 100%;
+  background: #120c22;
+  color: var(--cx-ink);
+  border: 1px solid var(--cx-border);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+.capsule-ext-search::placeholder {
+  color: var(--cx-muted);
+}
+.capsule-ext-search:focus {
+  outline: none;
+  border-color: var(--cx-violet);
+}
+
+.capsule-ext-file-input {
+  font-size: 11px;
+  color: #ccc;
+  max-width: 160px;
+}
+
+/* live page highlighting for pick mode */
+.capsule-ext-hover {
+  outline: 2px dashed var(--cx-violet) !important;
+  outline-offset: 2px !important;
+}
+.capsule-ext-picked {
+  outline: 2px solid var(--cx-mint) !important;
+  outline-offset: 2px !important;
+}
